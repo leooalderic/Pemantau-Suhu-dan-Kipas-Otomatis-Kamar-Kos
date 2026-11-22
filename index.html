@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistem Pemantau Suhu dan Kipas Otomatis Kamar Kos</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #ffffff; --text: #1d2733; --muted: #6b7785; --line: #e3e8ee;
+    --ok: #1f9d55; --warn: #d98e04; --bad: #d64545; --accent: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141a; --card: #18202a; --text: #e8edf3; --muted: #93a1b1; --line: #2a3441; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 16px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 1.2rem; }
+  header small { color: var(--muted); }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); } .dot.err { background: var(--bad); } .dot.wait { background: var(--warn); }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { margin: 0 0 8px; font-size: .85rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .big { font-size: 2.2rem; font-weight: 700; line-height: 1.1; }
+  .unit { font-size: 1rem; color: var(--muted); font-weight: 500; }
+  .sub { margin-top: 6px; font-size: .8rem; color: var(--muted); }
+  .badge { display: inline-block; padding: 6px 14px; border-radius: 8px; font-weight: 700; color: #fff; background: var(--muted); }
+  .badge.NORMAL { background: var(--ok); } .badge.WASPADA { background: var(--warn); } .badge.BAHAYA { background: var(--bad); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: inherit; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; font-weight: 600; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button.off { background: var(--bad); color: #fff; border-color: var(--bad); }
+  button.auto { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #toast { min-height: 1.2em; font-size: .85rem; color: var(--muted); }
+  .chartbox { position: relative; height: 300px; }
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .note { font-size: .8rem; color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Pemantau Suhu dan Kipas Otomatis Kamar Kos</h1>
+    <small>Kamar: <span id="kosName">-</span></small>
+  </div>
+  <div class="pills">
+    <span class="pill"><span class="dot wait" id="dotMqtt"></span><span id="txtMqtt">MQTT: menyambung...</span></span>
+    <span class="pill"><span class="dot wait" id="dotDb"></span><span id="txtDb">Supabase: -</span></span>
+    <span class="pill"><span class="dot wait" id="dotDev"></span><span id="txtDev">Perangkat: menunggu data...</span></span>
+  </div>
+</header>
+
+<main>
+  <section class="grid">
+    <div class="card"><h2>Suhu</h2><div class="big"><span id="vSuhu">--</span> <span class="unit">&deg;C</span></div></div>
+    <div class="card"><h2>Kelembapan</h2><div class="big"><span id="vLembap">--</span> <span class="unit">%</span></div></div>
+    <div class="card"><h2>Status</h2><span class="badge" id="vStatus">--</span></div>
+    <div class="card"><h2>Kipas</h2><div class="big" id="vKipas">--</div><div class="sub">Mode: <span id="vMode">--</span></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Kontrol kipas</h2>
+    <div class="controls">
+      <button class="on" data-cmd="ON">Nyalakan (ON)</button>
+      <button class="off" data-cmd="OFF">Matikan (OFF)</button>
+      <button class="auto" data-cmd="AUTO">Otomatis (AUTO)</button>
+    </div>
+    <div id="toast"></div>
+    <div class="note">ON/OFF = manual. AUTO = kipas mengikuti ambang suhu dan kelembapan di perangkat.</div>
+  </section>
+
+  <section class="card">
+    <h2>Riwayat suhu dan kelembapan</h2>
+    <div class="chartbox"><canvas id="chart"></canvas></div>
+    <div class="note" id="chartNote"></div>
+  </section>
+
+  <section class="card">
+    <h2>Kejadian terakhir</h2>
+    <table>
+      <thead><tr><th>Waktu</th><th>Jenis</th><th>Detail</th></tr></thead>
+      <tbody id="events"><tr><td colspan="3" class="note">Belum ada data.</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<footer>Rancang Bangun Sistem Pemantau Suhu dan Kipas Otomatis Kamar Kos Berbasis Internet of Things Menggunakan ESP32 dan MQTT</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script>
+// ===== PENGATURAN: ubah bagian ini saja =====
+const CONFIG = {
+  KOS_ID: 'kos-kelompok-4',                       // sama dengan KOS_ID di kode ESP32
+  MQTT_URL: 'wss://broker.hivemq.com:8884/mqtt',  // WebSocket aman (wajib untuk halaman https)
+  SUPABASE_URL: 'https://webbabqetjakzdfcacox.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_Wqb2mD7BWEY-FCcwHbV6VQ_UYRPwfQ9',      // anon / publishable key, BUKAN service_role
+  OFFLINE_DETIK: 15,                              // perangkat dianggap mati jika tidak ada data selama ini
+  RIWAYAT_JAM: 24,                                // lama riwayat pada grafik
+  MAKS_TITIK_LIVE: 300
+};
+// Bisa juga dipilih lewat alamat: ?kos=nama-kamar
+const KOS_ID = new URLSearchParams(location.search).get('kos') || CONFIG.KOS_ID;
+// ============================================
+
+const $ = (id) => document.getElementById(id);
+const topik = {
+  data: 'smartkos/' + KOS_ID + '/data',
+  status: 'smartkos/' + KOS_ID + '/status',
+  cmd: 'smartkos/' + KOS_ID + '/cmd'
+};
+$('kosName').textContent = KOS_ID;
+
+function setDot(dotId, txtId, state, text) {
+  $(dotId).className = 'dot ' + state;
+  $(txtId).textContent = text;
+}
+
+// ---------- Tampilan data live ----------
+let lastSeen = 0;
+const livePoints = [];
+
+function setStatus(s) {
+  const el = $('vStatus');
+  el.textContent = s;
+  el.className = 'badge ' + s;
+}
+
+function tampilData(d) {
+  lastSeen = Date.now();
+  $('vSuhu').textContent = d.suhu;
+  $('vLembap').textContent = d.lembap;
+  setStatus(d.status);
+  $('vKipas').textContent = d.kipas ? 'MENYALA' : 'MATI';
+  $('vMode').textContent = d.mode;
+
+  livePoints.push({ t: new Date(), suhu: Number(d.suhu), lembap: Number(d.lembap) });
+  if (livePoints.length > CONFIG.MAKS_TITIK_LIVE) livePoints.shift();
+  if (!dbAktif) isiChart(livePoints);
+}
+
+setInterval(() => {
+  if (!lastSeen) return;
+  const detik = Math.round((Date.now() - lastSeen) / 1000);
+  if (detik > CONFIG.OFFLINE_DETIK) setDot('dotDev', 'txtDev', 'err', 'Perangkat: tidak mengirim data (' + detik + ' dtk)');
+  else setDot('dotDev', 'txtDev', 'ok', 'Perangkat: aktif (data ' + detik + ' dtk lalu)');
+}, 1000);
+
+// ---------- MQTT ----------
+const client = mqtt.connect(CONFIG.MQTT_URL, {
+  clientId: 'web-' + Math.random().toString(16).slice(2, 10),
+  reconnectPeriod: 3000,
+  connectTimeout: 8000
+});
+client.on('connect', () => {
+  setDot('dotMqtt', 'txtMqtt', 'ok', 'MQTT: tersambung');
+  client.subscribe([topik.data, topik.status]);
+});
+client.on('reconnect', () => setDot('dotMqtt', 'txtMqtt', 'wait', 'MQTT: menyambung ulang...'));
+client.on('close', () => setDot('dotMqtt', 'txtMqtt', 'err', 'MQTT: terputus'));
+client.on('error', (e) => setDot('dotMqtt', 'txtMqtt', 'err', 'MQTT error: ' + (e.message || e)));
+client.on('message', (t, payload) => {
+  const teks = payload.toString();
+  try {
+    if (t === topik.data) tampilData(JSON.parse(teks));
+    else if (t === topik.status) setStatus(teks);
+  } catch (e) { console.warn('Pesan tidak valid:', teks); }
+});
+
+// ---------- Kontrol kipas ----------
+function toast(msg) { $('toast').textContent = msg; }
+document.querySelectorAll('button[data-cmd]').forEach((b) => {
+  b.addEventListener('click', () => {
+    const cmd = b.dataset.cmd;
+    if (!client.connected) { toast('Belum tersambung ke MQTT, perintah tidak dikirim.'); return; }
+    client.publish(topik.cmd, cmd);
+    toast('Perintah ' + cmd + ' dikirim. Tunggu data berikutnya (maks. 5 detik) untuk melihat hasilnya.');
+  });
+});
+
+// ---------- Grafik ----------
+const chart = new Chart($('chart'), {
+  type: 'line',
+  data: { labels: [], datasets: [
+    { label: 'Suhu (\u00B0C)', data: [], borderColor: '#d64545', backgroundColor: '#d64545', yAxisID: 'y', pointRadius: 0, tension: 0.25 },
+    { label: 'Kelembapan (%)', data: [], borderColor: '#2563eb', backgroundColor: '#2563eb', yAxisID: 'y1', pointRadius: 0, tension: 0.25 }
+  ]},
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      y:  { position: 'left',  title: { display: true, text: '\u00B0C' } },
+      y1: { position: 'right', title: { display: true, text: '%' }, grid: { drawOnChartArea: false } },
+      x:  { ticks: { maxTicksLimit: 8 } }
+    }
+  }
+});
+
+function isiChart(titik) {
+  chart.data.labels = titik.map((p) => p.t.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+  chart.data.datasets[0].data = titik.map((p) => p.suhu);
+  chart.data.datasets[1].data = titik.map((p) => p.lembap);
+  chart.update();
+}
+
+// ---------- Supabase (riwayat dan kejadian) ----------
+const dbAktif = typeof supabase !== 'undefined' &&
+  !CONFIG.SUPABASE_URL.includes('GANTI') && !CONFIG.SUPABASE_KEY.includes('GANTI');
+const sb = dbAktif ? supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_KEY) : null;
+
+function isiKejadian(rows) {
+  const tbody = $('events');
+  tbody.innerHTML = '';
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3; td.className = 'note'; td.textContent = 'Belum ada kejadian.';
+    tr.appendChild(td); tbody.appendChild(tr);
+    return;
+  }
+  rows.forEach((r) => {
+    const tr = document.createElement('tr');
+    [new Date(r.created_at).toLocaleString('id-ID'), r.jenis, r.detail].forEach((teks) => {
+      const td = document.createElement('td');
+      td.textContent = teks;          // textContent agar isi tabel tidak dieksekusi sebagai HTML
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+async function muatRiwayat() {
+  if (!dbAktif) {
+    setDot('dotDb', 'txtDb', 'wait', 'Supabase: belum diatur');
+    $('chartNote').textContent = 'Supabase belum diatur, grafik hanya memuat data live sejak halaman dibuka.';
+    return;
+  }
+  try {
+    const sejak = new Date(Date.now() - CONFIG.RIWAYAT_JAM * 3600 * 1000).toISOString();
+    const r = await sb.from('readings')
+      .select('suhu,lembap,created_at')
+      .eq('kos_id', KOS_ID).gte('created_at', sejak)
+      .order('created_at', { ascending: true }).limit(1500);
+    if (r.error) throw r.error;
+    isiChart(r.data.map((x) => ({ t: new Date(x.created_at), suhu: Number(x.suhu), lembap: Number(x.lembap) })));
+    $('chartNote').textContent = r.data.length
+      ? 'Riwayat ' + CONFIG.RIWAYAT_JAM + ' jam terakhir (' + r.data.length + ' titik, diperbarui tiap menit).'
+      : 'Belum ada riwayat di Supabase untuk kamar ini.';
+
+    const e = await sb.from('events')
+      .select('jenis,detail,created_at')
+      .eq('kos_id', KOS_ID).order('created_at', { ascending: false }).limit(10);
+    if (e.error) throw e.error;
+    isiKejadian(e.data);
+    setDot('dotDb', 'txtDb', 'ok', 'Supabase: tersambung');
+  } catch (err) {
+    setDot('dotDb', 'txtDb', 'err', 'Supabase: gagal (' + (err.message || err) + ')');
+  }
+}
+muatRiwayat();
+setInterval(muatRiwayat, 60000);
+</script>
+</body>
+</html>
