@@ -43,9 +43,10 @@
   th { color: var(--muted); font-weight: 600; }
   .note { font-size: .8rem; color: var(--muted); }
   footer { text-align: center; color: var(--muted); font-size: .75rem; padding: 12px; }
+    body.locked > *:not(#loginBox) { display: none !important; }
 </style>
 </head>
-<body>
+<body class="locked">
 
 <header>
   <div>
@@ -271,5 +272,6 @@ muatRiwayat();
 setInterval(muatRiwayat, 60000);
 </script>
 <script src="fitur_tambahan.js"></script>
+<script src="login.js"></script>
 </body>
 </html>
